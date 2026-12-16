@@ -6,7 +6,7 @@
 
 Monocular video-to-rig 3D motion capture and universal humanoid retargeting (`FlowHMR SMPL-H -> any character .glb / .fbx / .blend`).
 
-[Agent runbook](AGENTS.md) · [End-to-end steps](docs/RUNBOOK.md) · [Data formats](docs/DATA_FORMAT.md) · [Methods](docs/METHODS.md) · [New characters](docs/NEW_CHARACTER.md) · [Validation](docs/VALIDATION.md) · [Research credits](docs/REFERENCES.md)
+[Agent runbook](AGENTS.md) · [Cloud / Zero-PC setup](docs/CLOUD_SETUP.md) · [End-to-end steps](docs/RUNBOOK.md) · [Data formats](docs/DATA_FORMAT.md) · [Methods](docs/METHODS.md) · [New characters](docs/NEW_CHARACTER.md) · [Validation](docs/VALIDATION.md) · [Research credits](docs/REFERENCES.md)
 
 </div>
 
@@ -87,7 +87,33 @@ Run the zero-dependency CPU smoke demo (synthesizes a rig and checks intent, wal
 reach demo --output runs/demo
 ```
 
-### 2. Animate any character from a video (4 commands)
+### 2. Zero-PC Cloud Quick Start (No Local GPU or Blender Required)
+
+<p align="center">
+  <img src="docs/diagrams/cloud-zero-pc-flow.png" alt="Two self-contained cloud paths for REACH: Modal Serverless split GPU/CPU vs Rented Linux GPU Box" width="920">
+</p>
+
+Anyone (or any cloud AI agent) can rent a GPU and run the full pipeline from scratch without a local GPU or local Blender — see [docs/CLOUD_SETUP.md](docs/CLOUD_SETUP.md) for the exact two upstream access approvals (HuggingFace SAM 3D Body + MPI SMPL-H) and RunPod/Vast.ai commands:
+
+```bash
+# Option A: Modal Serverless (provision volume once on cheap CPU ~$0.09, then run split GPU/CPU E2E)
+python -m pip install -e ".[modal]" && modal setup
+modal secret create huggingface-secret HF_TOKEN=<your_token>
+python cloud/modal_setup.py setup-flowhmr --volume flowhmr-data
+python cloud/modal_setup.py check --volume flowhmr-data
+
+# Full E2E from any laptop: GPU runs FlowHMR (~$0.25) then shuts down; cheap CPU runs Blender 5.2 + REACH (~$0.02)
+modal run cloud/modal_e2e.py \
+  --video input/clip.mp4 \
+  --character characters/character.glb \
+  --output-dir runs/my_clip
+
+# Option B: Any rented Linux CUDA GPU box (RunPod / Vast.ai / Lambda)
+HF_TOKEN=<your_token> bash cloud/bootstrap_flowhmr.sh
+bash cloud/run_e2e_gpu_box.sh --video input/clip.mp4 --character characters/character.glb --output runs/my_clip/animated.glb
+```
+
+### 3. Local Blender + Step-by-Step Control (4 commands)
 
 See [docs/RUNBOOK.md](docs/RUNBOOK.md) for full details and upstream model prerequisites.
 
@@ -149,6 +175,7 @@ REACH orchestrates open-source mocap and retargeting models; it does **not** ven
 | `reachkit/intent.py` | Optional cross-proportion beat-level anatomical anchor IK (`reach intent`). |
 | `reachkit/hands.py` | 20-DOF 3D hand angle extraction, gesture prototypes, and bilateral chirality math. |
 | `reachkit/kinematics.py` | Pure SE(3) FK/IK, topological traversal, SO(3) SLERP resampling, and smoothness checks. |
-| `integrations/` | Upstream runners: `flowhmr_modal.py` (Modal GPU), `flowhmr_runner.py` (local GPU), `kinref_modal.py` (Modal CPU), `track_hands_cropped.py` (optional cropped-ROI MediaPipe hands). |
+| `cloud/` | Zero-PC cloud provisioners & full E2E runners: `modal_setup.py` (one-command Modal volume setup + `$0` readiness check), `modal_e2e.py` (split GPU FlowHMR + CPU headless Blender 5.2 E2E), `bootstrap_flowhmr.sh`, `bootstrap_kinref.sh`, and `run_e2e_gpu_box.sh` (RunPod / Vast.ai / Lambda). |
+| `integrations/` | Stage-level runners: `flowhmr_modal.py` (Modal SSH sandbox), `flowhmr_runner.py` (local GPU), `kinref_modal.py` (Modal CPU), `track_hands_cropped.py` (optional cropped-ROI MediaPipe hands). |
 | `blender/` | Multi-format (`.glb`/`.fbx`/`.blend`) headless adapters: `export_canonical_npz.py`, `bake_motion.py`, `verify_glb.py`, `upgrade_hand_rig.py`, `hand_microscope.py`. |
 | `tests/` | Automated CPU unit & integration test suite (`python -m unittest discover -s tests -v`). |

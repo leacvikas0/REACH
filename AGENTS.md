@@ -24,8 +24,12 @@ Read this file first before running REACH on a character or editing the reposito
 Follow [docs/RUNBOOK.md](docs/RUNBOOK.md) step by step:
 
 1. **Check what you already have:**
-   - Have `flowhmr_latest.npz` already? Skip directly to Step 2.
-   - Only have `video.mp4`? Check whether Modal (`MODAL_PROFILE` / `REACH_FLOWHMR_VOLUME`) or a local FlowHMR CUDA checkout is available. If neither is available, **stop and inform the user**.
+   - Have `flowhmr_latest.npz` already? Skip Stage 1A (locally via `reach retarget`, or with zero local Blender via `modal run cloud/modal_e2e.py --flowhmr-npz ... --character ... --output-dir ...`).
+   - Only have `video.mp4` and NO local GPU/Blender? See [docs/CLOUD_SETUP.md](docs/CLOUD_SETUP.md):
+     - Check existing Modal volume readiness at `$0` compute cost: `python cloud/modal_setup.py check --volume flowhmr-data`.
+     - If the volume does not exist yet (and the user has Modal + `huggingface-secret` / `HF_TOKEN` SAM 3D Body access), provision it once on cheap CPU via `python cloud/modal_setup.py setup-flowhmr` (auto-downloads FlowHMR, YOLO26m, Pi4, MediaPipe `.task`, and SMPL-H), then run `modal run cloud/modal_e2e.py --video <video.mp4> --character <character_file> --output-dir runs/<clip>`.
+     - On a rented Linux GPU box (RunPod / Vast.ai / Lambda), run `bash cloud/bootstrap_flowhmr.sh` once, then `bash cloud/run_e2e_gpu_box.sh`.
+     - If neither Modal/GPU access nor SAM 3D Body / SMPL-H access is available, **stop and inform the user**. Never substitute MediaPipe body tracking.
 2. **Export the character's rest skeleton (works on `.glb`, `.gltf`, `.fbx`, or `.blend`):**
    ```bash
    blender --background --factory-startup --python-exit-code 1 --python blender/export_canonical_npz.py -- \

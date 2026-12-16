@@ -2,6 +2,8 @@
 
 This runbook documents the exact commands to take a monocular human video (`.mp4`) and **any** rigged humanoid character (`.glb`, `.gltf`, `.fbx`, or `.blend`) all the way to a verified, single-clip animated `.glb`.
 
+> **Don't have a local GPU or local Blender?** Jump to [docs/CLOUD_SETUP.md](CLOUD_SETUP.md) for one-command Modal volume provisioning (`cloud/modal_setup.py`), full zero-PC serverless E2E (`modal run cloud/modal_e2e.py`), or rented Linux GPU box scripts (`cloud/bootstrap_flowhmr.sh` + `cloud/run_e2e_gpu_box.sh`).
+
 ---
 
 ## Prerequisites & Upstream Access

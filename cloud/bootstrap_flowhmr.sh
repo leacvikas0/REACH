@@ -185,15 +185,15 @@ for url, dest in public_files:
     status["open_models"][dest.name] = {"path": str(dest), "bytes": dest.stat().st_size}
 
 # 3. Gated Meta SAM 3D Body (requires HF approval on https://huggingface.co/facebook/sam-3d-body-dinov3
-#    or an HF_SAM_ENDPOINT / HF_ENDPOINT Cloudflare Worker proxy URL + WORKER_AUTH_KEY)
+#    or an HF_SAM_ENDPOINT / HF_ENDPOINT Cloudflare Worker capability URL — zero HF_TOKEN needed by client)
 sam_dest = root / "ckpts/sam-3d-body-dinov3"
-sam_endpoint = (os.environ.get("HF_SAM_ENDPOINT") or os.environ.get("HF_ENDPOINT") or "").strip() or None
-sam_token = (os.environ.get("HF_SAM_TOKEN") or os.environ.get("HF_TOKEN") or "").strip() or None
+sam_endpoint = (os.environ.get("HF_SAM_ENDPOINT") or os.environ.get("HF_ENDPOINT") or "").strip().rstrip("/") or None
+sam_token = (os.environ.get("HF_SAM_TOKEN") or os.environ.get("HF_TOKEN") or "").strip() or (False if sam_endpoint else None)
 if (sam_dest / "model.ckpt").is_file() and (sam_dest / "assets/mhr_model.pt").is_file():
     status["sam_3d_body"] = "READY"
 else:
     try:
-        sam_api = HfApi(endpoint=sam_endpoint, token=sam_token) if (sam_endpoint or sam_token) else api
+        sam_api = HfApi(endpoint=sam_endpoint, token=sam_token) if sam_endpoint else api
         info = sam_api.model_info("facebook/sam-3d-body-dinov3")
         print(f"Downloading gated facebook/sam-3d-body-dinov3 (rev {info.sha[:10]})...", flush=True)
         snapshot_download(

@@ -28,7 +28,7 @@ Follow [docs/RUNBOOK.md](docs/RUNBOOK.md) step by step:
    - Only have `video.mp4` and NO local GPU/Blender? See [docs/CLOUD_SETUP.md](docs/CLOUD_SETUP.md):
      - Check existing Modal volume readiness at `$0` compute cost: `python cloud/modal_setup.py check --volume flowhmr-data`.
      - If the volume does not exist yet (and the user has Modal + `huggingface-secret` / `HF_TOKEN` SAM 3D Body access), provision it once on cheap CPU via `python cloud/modal_setup.py setup-flowhmr` (auto-downloads FlowHMR, YOLO26m, Pi4, MediaPipe `.task`, and SMPL-H), then run `modal run cloud/modal_e2e.py --video <video.mp4> --character <character_file> --output-dir runs/<clip>`.
-     - On a rented Linux GPU box (RunPod / Vast.ai / Lambda), run `bash cloud/bootstrap_flowhmr.sh` once (passing `HF_SAM_ENDPOINT` + `HF_SAM_TOKEN` if using the Cloudflare proxy instead of raw `HF_TOKEN`), then `bash cloud/run_e2e_gpu_box.sh`.
+     - On a rented Linux GPU box (RunPod / Vast.ai / Lambda), run `bash cloud/bootstrap_flowhmr.sh` once (passing `HF_SAM_ENDPOINT=<link>` if using the zero-token Cloudflare proxy link instead of `HF_TOKEN`), then `bash cloud/run_e2e_gpu_box.sh`.
      - If neither Modal/GPU access nor SAM 3D Body / SMPL-H access is available, **stop and inform the user**. Never substitute MediaPipe body tracking.
 2. **Export the character's rest skeleton (works on `.glb`, `.gltf`, `.fbx`, or `.blend`):**
    ```bash

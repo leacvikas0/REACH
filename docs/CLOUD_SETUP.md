@@ -23,7 +23,7 @@ Only **one** model requires manual account approval on HuggingFace:
 1. Request access at https://huggingface.co/facebook/sam-3d-body-dinov3
 2. Create a read token (`HF_TOKEN`).
 3. On Modal: run `modal secret create huggingface-secret HF_TOKEN=<your_token>`.
-4. **Sharing access with an external agent without exposing your `HF_TOKEN`:** Deploy [cloud/cf_hf_proxy](file:///C:/Users/silen/workspaces/vikas/projects/REACH/cloud/cf_hf_proxy/README.md) (`wrangler deploy`), keep `HF_TOKEN` in Cloudflare Secrets, and give the agent only `HF_SAM_ENDPOINT` + a revocable `HF_SAM_TOKEN` (`302` redirects stream weights directly from `us.aws.cdn.hf.co`).
+4. **Sharing access with an external agent without giving them any token:** Deploy [cloud/cf_hf_proxy](file:///C:/Users/silen/workspaces/vikas/projects/REACH/cloud/cf_hf_proxy/README.md) (`wrangler deploy`), keep `HF_TOKEN` + `WORKER_LINK_SLUG` in Cloudflare Secrets, and hand the agent **only the capability link** via `HF_SAM_ENDPOINT` (`302` redirects stream weights directly from `us.aws.cdn.hf.co`).
 
 ---
 
@@ -145,8 +145,8 @@ Optional flags match `modal_e2e.py`: `--track-hands`, `--contact-mode walk|playf
 | `REACH_FLOWHMR_VOLUME` | `flowhmr-data` | `cloud/modal_setup.py`, `cloud/modal_e2e.py`, `integrations/flowhmr_modal.py` |
 | `REACH_FLOWHMR_GPU` | `L40S` | `cloud/modal_e2e.py` |
 | `REACH_HF_SECRET` | `huggingface-secret` | `cloud/modal_setup.py`, `integrations/flowhmr_modal.py` |
-| `HF_SAM_ENDPOINT` | — | `cloud/bootstrap_flowhmr.sh` (Cloudflare Worker proxy URL for `sam-3d-body-dinov3`) |
-| `HF_SAM_TOKEN` | `HF_TOKEN` | `cloud/bootstrap_flowhmr.sh` (`WORKER_AUTH_KEY` for `HF_SAM_ENDPOINT`) |
+| `HF_SAM_ENDPOINT` | — | `cloud/bootstrap_flowhmr.sh` (Cloudflare Worker capability link for `sam-3d-body-dinov3`) |
+| `HF_SAM_TOKEN` | — | Optional token override when using a separate Bearer-protected proxy endpoint |
 | `REACH_KINREF_VOLUME` | `kinref-volume` | `cloud/modal_setup.py`, `integrations/kinref_modal.py` |
 | `REACH_BLENDER_URL` | official Blender 5.2.1 LTS Linux x64 `.tar.xz` | `cloud/modal_e2e.py`, `cloud/run_e2e_gpu_box.sh` |
 | `WORK_DIR` | `/work` | `cloud/bootstrap_flowhmr.sh`, `cloud/bootstrap_kinref.sh`, `cloud/run_e2e_gpu_box.sh` |

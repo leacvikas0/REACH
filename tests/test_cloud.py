@@ -200,9 +200,13 @@ class TestCloudScriptsAndModalTools(unittest.TestCase):
         if node_bin:
             js_test = r"""
 import assert from 'node:assert/strict';
-import worker, { isAllowedHfPath } from './cloud/cf_hf_proxy/src/worker.js';
+import worker, { isAllowedHfPath, stripCapabilityPrefix } from './cloud/cf_hf_proxy/src/worker.js';
 
 const allowed = new Set(['facebook/sam-3d-body-dinov3']);
+assert.equal(stripCapabilityPrefix('/p/slug123/api/models/facebook/sam-3d-body-dinov3', 'slug123'), '/api/models/facebook/sam-3d-body-dinov3');
+assert.equal(stripCapabilityPrefix('/p/wrong/api/models/facebook/sam-3d-body-dinov3', 'slug123'), null);
+assert.equal(stripCapabilityPrefix('/api/models/facebook/sam-3d-body-dinov3', 'slug123'), null);
+
 assert.equal(isAllowedHfPath('/api/models/facebook/sam-3d-body-dinov3', allowed), true);
 assert.equal(isAllowedHfPath('/api/models/facebook/sam-3d-body-dinov3/revision/abc123', allowed), true);
 assert.equal(isAllowedHfPath('/facebook/sam-3d-body-dinov3/resolve/main/model.ckpt', allowed), true);
@@ -210,21 +214,22 @@ assert.equal(isAllowedHfPath('/api/whoami-v2', allowed), false);
 assert.equal(isAllowedHfPath('/api/models/other/private-repo', allowed), false);
 assert.equal(isAllowedHfPath('/facebook/sam-3d-body-dinov3/resolve/../../whoami', allowed), false);
 
-const env = { HF_TOKEN: 'hf_real_secret', WORKER_AUTH_KEY: 'hf_wk_guest', ALLOWED_REPOS: 'facebook/sam-3d-body-dinov3' };
+const env = { HF_TOKEN: 'hf_real_secret', WORKER_LINK_SLUG: 'slug123', ALLOWED_REPOS: 'facebook/sam-3d-body-dinov3' };
 const hResp = await worker.fetch(new Request('https://w.example/health'), env);
 assert.equal(hResp.status, 200);
 assert.equal((await hResp.json()).configured, true);
 
-const rNoAuth = await worker.fetch(new Request('https://w.example/api/models/facebook/sam-3d-body-dinov3'), env);
-assert.equal(rNoAuth.status, 401);
+const rNoSlug = await worker.fetch(new Request('https://w.example/api/models/facebook/sam-3d-body-dinov3'), env);
+assert.equal(rNoSlug.status, 401);
 
-const rBadRepo = await worker.fetch(new Request('https://w.example/api/models/other/repo', {
-  headers: { Authorization: 'Bearer hf_wk_guest' }
-}), env);
+const rBadSlug = await worker.fetch(new Request('https://w.example/p/bad/api/models/facebook/sam-3d-body-dinov3'), env);
+assert.equal(rBadSlug.status, 401);
+
+const rBadRepo = await worker.fetch(new Request('https://w.example/p/slug123/api/models/other/repo'), env);
 assert.equal(rBadRepo.status, 403);
 
-const rPost = await worker.fetch(new Request('https://w.example/api/models/facebook/sam-3d-body-dinov3', {
-  method: 'POST', headers: { Authorization: 'Bearer hf_wk_guest' }
+const rPost = await worker.fetch(new Request('https://w.example/p/slug123/api/models/facebook/sam-3d-body-dinov3', {
+  method: 'POST'
 }), env);
 assert.equal(rPost.status, 405);
 """

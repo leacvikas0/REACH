@@ -1,17 +1,18 @@
 /**
  * REACH Hugging Face Zero-Leak Gated Model Proxy (Cloudflare Worker)
  *
- * Lets a remote agent (e.g. via HF_ENDPOINT / HF_SAM_ENDPOINT) download gated
- * Hugging Face weights (like facebook/sam-3d-body-dinov3) WITHOUT ever seeing
- * the owner's HF_TOKEN and WITHOUT routing multi-GB payloads through the host PC
- * or Cloudflare Worker CPU:
- *   - Small API metadata & YAML/LICENSE files (200) stream cleanly.
- *   - Multi-GB LFS / XetHub weights (302) forward the presigned CDN Location URL
- *     directly back to the client so bytes transfer AWS CDN -> client directly.
+ * Lets a remote agent download allowlisted gated Hugging Face weights
+ * (`facebook/sam-3d-body-dinov3`) using ONLY ONE capability URL link:
+ *   https://<worker>.workers.dev/p/<WORKER_LINK_SLUG>
+ *
+ * - Zero HF_TOKEN or API key env var needed on the client (`token=False` works).
+ * - Owner's HF_TOKEN stays encrypted inside Cloudflare Worker Secrets.
+ * - Multi-GB LFS weights return HF's `302` presigned AWS CDN link so bytes
+ *   stream AWS CDN -> client directly without passing through owner's PC.
  *
  * Secrets (set via `wrangler secret put`, never stored in code):
- *   HF_TOKEN         Owner's Hugging Face token with gated model access
- *   WORKER_AUTH_KEY  Scoped revocable key handed to the remote agent
+ *   HF_TOKEN          Owner's Hugging Face token with gated model access
+ *   WORKER_LINK_SLUG  Random revocable path slug embedded in the link handed to agents
  */
 
 const HF_ORIGIN = "https://huggingface.co";
@@ -43,18 +44,6 @@ function constantTimeEqual(a, b) {
   return diff === 0;
 }
 
-function extractClientToken(request) {
-  const xKey = request.headers.get("x-worker-key");
-  if (xKey && xKey.trim()) return xKey.trim();
-  const auth = request.headers.get("authorization");
-  if (!auth) return "";
-  const idx = auth.indexOf(" ");
-  if (idx <= 0) return "";
-  const scheme = auth.slice(0, idx).toLowerCase();
-  if (scheme !== "bearer") return "";
-  return auth.slice(idx + 1).trim();
-}
-
 function parseAllowedRepoSet(env) {
   const raw = env.ALLOWED_REPOS || DEFAULT_ALLOWED;
   const out = new Set();
@@ -65,6 +54,15 @@ function parseAllowedRepoSet(env) {
     }
   }
   return out;
+}
+
+export function stripCapabilityPrefix(pathname, expectedSlug) {
+  if (!expectedSlug || !pathname) return null;
+  const parts = pathname.split("/");
+  // Expect /p/<slug>/<rest...> -> ["", "p", slug, ...]
+  if (parts.length < 4 || parts[1] !== "p") return null;
+  if (!constantTimeEqual(parts[2], expectedSlug)) return null;
+  return "/" + parts.slice(3).join("/");
 }
 
 export function isAllowedHfPath(pathname, allowedSet) {
@@ -126,7 +124,7 @@ export default {
         JSON.stringify({
           ok: true,
           service: "reach-hf-proxy",
-          configured: Boolean(env.HF_TOKEN && env.WORKER_AUTH_KEY),
+          configured: Boolean(env.HF_TOKEN && env.WORKER_LINK_SLUG),
           allowed_repos: Array.from(allowedSet),
         }),
         {
@@ -139,24 +137,24 @@ export default {
       );
     }
 
-    if (!env.HF_TOKEN || !env.WORKER_AUTH_KEY) {
-      return jsonError(503, "Worker secrets HF_TOKEN / WORKER_AUTH_KEY are not configured.");
+    if (!env.HF_TOKEN || !env.WORKER_LINK_SLUG) {
+      return jsonError(503, "Worker secrets HF_TOKEN / WORKER_LINK_SLUG are not configured.");
     }
 
-    const clientTok = extractClientToken(request);
-    if (!constantTimeEqual(clientTok, env.WORKER_AUTH_KEY)) {
-      return jsonError(401, "Invalid or missing WORKER_AUTH_KEY.");
+    const innerPath = stripCapabilityPrefix(url.pathname, env.WORKER_LINK_SLUG);
+    if (!innerPath) {
+      return jsonError(401, "Invalid or missing capability link.");
     }
 
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonError(405, "Read-only proxy allows GET and HEAD only.");
     }
 
-    if (!isAllowedHfPath(url.pathname, allowedSet)) {
+    if (!isAllowedHfPath(innerPath, allowedSet)) {
       return jsonError(403, "Path is outside the allowed read-only model list.");
     }
 
-    let target = `${HF_ORIGIN}${url.pathname}${url.search}`;
+    let target = `${HF_ORIGIN}${innerPath}${url.search}`;
     for (let hop = 0; hop <= MAX_INTERNAL_HOPS; hop += 1) {
       const upstreamReqHeaders = new Headers();
       upstreamReqHeaders.set("authorization", `Bearer ${env.HF_TOKEN}`);

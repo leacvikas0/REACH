@@ -10,6 +10,8 @@
 #   VENV_DIR              Python 3.10 virtualenv path (default: /opt/flowhmr-env)
 #   FLOWHMR_REV           Pinned github.com/flowhmr/flowhmr commit (default: 534f5a1f3041f728517657ebe1f88380811a0075)
 #   HF_TOKEN              HuggingFace token (or ${HOME}/.cache/huggingface/token) for gated SAM 3D Body
+#   HF_SAM_ENDPOINT       Optional Cloudflare Worker proxy URL for gated SAM 3D Body (hides real HF_TOKEN)
+#   HF_SAM_TOKEN          Optional scoped WORKER_AUTH_KEY for HF_SAM_ENDPOINT (defaults to HF_TOKEN)
 #   SMPLH_MODEL_PATH      Optional local path to your registered MPI SMPL-H neutral model.npz
 #   SMPLH_SOURCE          auto | local | mirror (default: auto; auto fetches SHA256-verified mirror if no local file)
 #   INSTALL_LEGACY_YOLOX  1 = also build YOLOX-L submodule/ckpt (default: 0)
@@ -129,6 +131,7 @@ echo "[5/7] Downloading models (FlowHMR, YOLO26m, Pi4, J_regressor, MediaPipe, S
 "${PY}" - "${WORK_DIR}" "${FLOWHMR_DIR}" "${SMPLH_MODEL_PATH}" "${SMPLH_SOURCE}" "${INSTALL_LEGACY_YOLOX}" <<'PY'
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import sys
@@ -152,9 +155,17 @@ open_hf = [
     ("yyfz233/Pi4", root / "ckpts/pi4", ["model.safetensors"]),
 ]
 for repo, dest, patterns in open_hf:
-    info = HfApi(token=False).model_info(repo)
+    info = HfApi(endpoint="https://huggingface.co", token=False).model_info(repo)
     print(f"Downloading ungated {repo} (rev {info.sha[:10]})...", flush=True)
-    snapshot_download(repo, revision=info.sha, allow_patterns=patterns, local_dir=str(dest), token=False, max_workers=2)
+    snapshot_download(
+        repo,
+        revision=info.sha,
+        allow_patterns=patterns,
+        local_dir=str(dest),
+        endpoint="https://huggingface.co",
+        token=False,
+        max_workers=2,
+    )
     status["open_models"][repo] = {"revision": info.sha, "path": str(dest)}
 
 # 2. Public GitHub / GCS assets (SMPL neutral J_regressor + MediaPipe hand/pose .task models)
@@ -173,19 +184,25 @@ for url, dest in public_files:
         urllib.request.urlretrieve(url, str(dest))
     status["open_models"][dest.name] = {"path": str(dest), "bytes": dest.stat().st_size}
 
-# 3. Gated Meta SAM 3D Body (requires HF approval on https://huggingface.co/facebook/sam-3d-body-dinov3)
+# 3. Gated Meta SAM 3D Body (requires HF approval on https://huggingface.co/facebook/sam-3d-body-dinov3
+#    or an HF_SAM_ENDPOINT / HF_ENDPOINT Cloudflare Worker proxy URL + WORKER_AUTH_KEY)
 sam_dest = root / "ckpts/sam-3d-body-dinov3"
+sam_endpoint = (os.environ.get("HF_SAM_ENDPOINT") or os.environ.get("HF_ENDPOINT") or "").strip() or None
+sam_token = (os.environ.get("HF_SAM_TOKEN") or os.environ.get("HF_TOKEN") or "").strip() or None
 if (sam_dest / "model.ckpt").is_file() and (sam_dest / "assets/mhr_model.pt").is_file():
     status["sam_3d_body"] = "READY"
 else:
     try:
-        info = api.model_info("facebook/sam-3d-body-dinov3")
+        sam_api = HfApi(endpoint=sam_endpoint, token=sam_token) if (sam_endpoint or sam_token) else api
+        info = sam_api.model_info("facebook/sam-3d-body-dinov3")
         print(f"Downloading gated facebook/sam-3d-body-dinov3 (rev {info.sha[:10]})...", flush=True)
         snapshot_download(
             "facebook/sam-3d-body-dinov3",
             revision=info.sha,
             local_dir=str(sam_dest),
             allow_patterns=["model.ckpt", "model_config.yaml", "assets/mhr_model.pt", "LICENSE"],
+            endpoint=sam_endpoint,
+            token=sam_token,
             max_workers=2,
         )
         status["sam_3d_body"] = "READY"
@@ -233,6 +250,7 @@ elif smplh_source_mode in ("auto", "mirror"):
             MIRROR_REPO,
             MIRROR_FILE,
             revision=MIRROR_REV,
+            endpoint="https://huggingface.co",
             token=False,
             cache_dir=str(work_dir / "cache/hf_public"),
         )

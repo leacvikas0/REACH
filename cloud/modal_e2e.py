@@ -118,8 +118,8 @@ if modal is not None:
     cpu_blender_image = (
         modal.Image.debian_slim(python_version="3.11")
         .apt_install(
-            "curl", "xz-utils", "ffmpeg",
-            "libx11-6", "librender1", "libxi6", "libxkbcommon0", "libsm6",
+            "curl", "xz-utils",
+            "libx11-6", "libxrender1", "libxi6", "libxkbcommon0", "libsm6",
             "libgl1", "libglu1-mesa", "libxxf86vm1", "libxfixes3", "libglib2.0-0",
         )
         .run_commands(

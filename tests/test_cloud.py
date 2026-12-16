@@ -49,7 +49,7 @@ class TestCloudScriptsAndModalTools(unittest.TestCase):
             re.compile(r"[A-Za-z]:\\\\Users\\\\[A-Za-z0-9_.-]+"),
             re.compile(r"BEGIN (OPENSSH|RSA|EC) PRIVATE KEY"),
         )
-        for path in list(CLOUD_DIR.glob("*")) + list((REPO_ROOT / "integrations").glob("*.py")):
+        for path in list(CLOUD_DIR.rglob("*")) + list((REPO_ROOT / "integrations").glob("*.py")):
             if not path.is_file():
                 continue
             if path.suffix == ".py":
@@ -67,6 +67,8 @@ class TestCloudScriptsAndModalTools(unittest.TestCase):
         self.assertIn("KimodoMotionCorrection", bf)
         self.assertIn("RGBMocapCorrection", bf)
         self.assertIn("run_v2m_demo_generation.py", bf)
+        self.assertIn("HF_SAM_ENDPOINT", bf)
+        self.assertIn("HF_SAM_TOKEN", bf)
         self.assertNotIn("facebook/VGGT-Omega", bf)
         self.assertNotIn("/root/", bf)
 
@@ -77,6 +79,8 @@ class TestCloudScriptsAndModalTools(unittest.TestCase):
         me = (CLOUD_DIR / "modal_e2e.py").read_text(encoding="utf-8")
         self.assertIn("single_use_containers=True", me)
         self.assertNotIn("opencv-python-headless", me)
+        self.assertNotIn("librender1", me)
+        self.assertIn("libxrender1", me)
         self.assertIn("/opt/mediapipe_models", me)
 
         bk = (CLOUD_DIR / "bootstrap_kinref.sh").read_text(encoding="utf-8")
@@ -181,6 +185,54 @@ class TestCloudScriptsAndModalTools(unittest.TestCase):
         data = json.loads(proc.stdout)
         self.assertTrue(data["dry_run"])
         self.assertEqual(data["clip"], "dance_hero")
+
+    def test_cloudflare_hf_proxy_worker_security_and_path_allowlist(self) -> None:
+        worker_js = CLOUD_DIR / "cf_hf_proxy" / "src" / "worker.js"
+        wrangler_toml = CLOUD_DIR / "cf_hf_proxy" / "wrangler.toml"
+        self.assertTrue(worker_js.is_file() and wrangler_toml.is_file())
+        txt = worker_js.read_text(encoding="utf-8")
+        self.assertIn("redirect: \"manual\"", txt)
+        self.assertIn("constantTimeEqual", txt)
+        self.assertNotIn("ishika", txt.lower())
+        self.assertNotIn("workers.dev", wrangler_toml.read_text(encoding="utf-8"))
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            js_test = r"""
+import assert from 'node:assert/strict';
+import worker, { isAllowedHfPath } from './cloud/cf_hf_proxy/src/worker.js';
+
+const allowed = new Set(['facebook/sam-3d-body-dinov3']);
+assert.equal(isAllowedHfPath('/api/models/facebook/sam-3d-body-dinov3', allowed), true);
+assert.equal(isAllowedHfPath('/api/models/facebook/sam-3d-body-dinov3/revision/abc123', allowed), true);
+assert.equal(isAllowedHfPath('/facebook/sam-3d-body-dinov3/resolve/main/model.ckpt', allowed), true);
+assert.equal(isAllowedHfPath('/api/whoami-v2', allowed), false);
+assert.equal(isAllowedHfPath('/api/models/other/private-repo', allowed), false);
+assert.equal(isAllowedHfPath('/facebook/sam-3d-body-dinov3/resolve/../../whoami', allowed), false);
+
+const env = { HF_TOKEN: 'hf_real_secret', WORKER_AUTH_KEY: 'hf_wk_guest', ALLOWED_REPOS: 'facebook/sam-3d-body-dinov3' };
+const hResp = await worker.fetch(new Request('https://w.example/health'), env);
+assert.equal(hResp.status, 200);
+assert.equal((await hResp.json()).configured, true);
+
+const rNoAuth = await worker.fetch(new Request('https://w.example/api/models/facebook/sam-3d-body-dinov3'), env);
+assert.equal(rNoAuth.status, 401);
+
+const rBadRepo = await worker.fetch(new Request('https://w.example/api/models/other/repo', {
+  headers: { Authorization: 'Bearer hf_wk_guest' }
+}), env);
+assert.equal(rBadRepo.status, 403);
+
+const rPost = await worker.fetch(new Request('https://w.example/api/models/facebook/sam-3d-body-dinov3', {
+  method: 'POST', headers: { Authorization: 'Bearer hf_wk_guest' }
+}), env);
+assert.equal(rPost.status, 405);
+"""
+            proc = subprocess.run(
+                [node_bin, "--input-type=module", "-e", js_test],
+                cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=f"Node worker test failed: {proc.stderr}")
 
 
 if __name__ == "__main__":
